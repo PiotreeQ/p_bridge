@@ -45,6 +45,44 @@ local function trim(value)
     return (value or ''):match('^%s*(.-)%s*$')
 end
 
+-- Plate lookups: `plate` = ? uses the table's index and reads one row. TRIM(`plate`) = ? cannot
+-- use it and reads the whole table - on a big server tens of thousands of rows on every lookup
+-- and every update (an UPDATE also locks the rows it reads). So TRIM is only a fallback, and only
+-- while the table holds a plate stored with spaces around it (older shops saved GTA's padded
+-- 8-character plate as is); that is checked at start and every 10 minutes.
+local paddedPlates = true
+
+local function ensurePlateIndex()
+    local tableName = Bridge.Vehicles.tableName
+    local indexed = MySQL.scalar.await(
+        'SELECT COUNT(*) FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ? AND SEQ_IN_INDEX = 1',
+        { tableName, 'plate' }
+    )
+    if (indexed or 0) == 0 then
+        MySQL.query.await(('ALTER TABLE `%s` ADD INDEX `p_bridge_plate` (`plate`)'):format(tableName))
+    end
+end
+
+CreateThread(function()
+    local ok, err = pcall(ensurePlateIndex)
+    if not ok then lib.print.warn(('[Vehicles] Could not check the plate index: %s'):format(err)) end
+    while true do
+        local padded = MySQL.scalar.await(('SELECT 1 FROM `%s` WHERE `plate` <> TRIM(`plate`) LIMIT 1'):format(Bridge.Vehicles.tableName))
+        paddedPlates = padded ~= nil
+        Wait(600000)
+    end
+end)
+
+--- Runs `sql` (its plate condition written as %s, the plate its last parameter) on the index; the
+--- TRIM() form only when that finds nothing and the table has padded plates
+local function byPlate(run, sql, params)
+    local result = run(sql:format('`plate` = ?'), params)
+    if paddedPlates and (result == nil or result == 0) then
+        result = run(sql:format('TRIM(`plate`) = ?'), params)
+    end
+    return result
+end
+
 local function decodeJson(value)
     if type(value) ~= 'string' or value == '' then return nil end
     local ok, decoded = pcall(json.decode, value)
@@ -93,53 +131,53 @@ Bridge.Vehicles.getPlayerVehicles = function(uniqueId)
 end
 
 Bridge.Vehicles.getVehicleByPlate = function(plate)
-    local row = MySQL.single.await('SELECT * FROM `owned_vehicles` WHERE TRIM(`plate`) = ?', { trim(plate) })
+    local row = byPlate(MySQL.single.await, 'SELECT * FROM `owned_vehicles` WHERE %s', { trim(plate) })
     return row and normalize(row) or nil
 end
 
 Bridge.Vehicles.isOwner = function(uniqueId, plate)
-    local owner = MySQL.scalar.await('SELECT `owner` FROM `owned_vehicles` WHERE TRIM(`plate`) = ?', { trim(plate) })
+    local owner = byPlate(MySQL.scalar.await, 'SELECT `owner` FROM `owned_vehicles` WHERE %s', { trim(plate) })
     return owner == uniqueId
 end
 
 Bridge.Vehicles.setStored = function(plate, garageId, props)
     if props then
-        MySQL.update.await('UPDATE `owned_vehicles` SET `stored` = 1, `garage_id` = ?, `vehicle` = ? WHERE TRIM(`plate`) = ?', {
+        byPlate(MySQL.update.await, 'UPDATE `owned_vehicles` SET `stored` = 1, `garage_id` = ?, `vehicle` = ? WHERE %s', {
             garageId, json.encode(props), trim(plate),
         })
     else
-        MySQL.update.await('UPDATE `owned_vehicles` SET `stored` = 1, `garage_id` = ? WHERE TRIM(`plate`) = ?', {
+        byPlate(MySQL.update.await, 'UPDATE `owned_vehicles` SET `stored` = 1, `garage_id` = ? WHERE %s', {
             garageId, trim(plate),
         })
     end
 end
 
 Bridge.Vehicles.setOut = function(plate)
-    MySQL.update.await('UPDATE `owned_vehicles` SET `stored` = 0 WHERE TRIM(`plate`) = ?', { trim(plate) })
+    byPlate(MySQL.update.await, 'UPDATE `owned_vehicles` SET `stored` = 0 WHERE %s', { trim(plate) })
 end
 
 Bridge.Vehicles.saveProps = function(plate, props)
-    MySQL.update.await('UPDATE `owned_vehicles` SET `vehicle` = ? WHERE TRIM(`plate`) = ?', { json.encode(props), trim(plate) })
+    byPlate(MySQL.update.await, 'UPDATE `owned_vehicles` SET `vehicle` = ? WHERE %s', { json.encode(props), trim(plate) })
 end
 
 Bridge.Vehicles.setNickname = function(plate, nickname)
-    MySQL.update.await('UPDATE `owned_vehicles` SET `nickname` = ? WHERE TRIM(`plate`) = ?', { nickname, trim(plate) })
+    byPlate(MySQL.update.await, 'UPDATE `owned_vehicles` SET `nickname` = ? WHERE %s', { nickname, trim(plate) })
 end
 
 Bridge.Vehicles.setFavorite = function(plate, favorite)
-    MySQL.update.await('UPDATE `owned_vehicles` SET `favorite` = ? WHERE TRIM(`plate`) = ?', { favorite and 1 or 0, trim(plate) })
+    byPlate(MySQL.update.await, 'UPDATE `owned_vehicles` SET `favorite` = ? WHERE %s', { favorite and 1 or 0, trim(plate) })
 end
 
 Bridge.Vehicles.setMileage = function(plate, mileage)
-    MySQL.update.await('UPDATE `owned_vehicles` SET `mileage` = ? WHERE TRIM(`plate`) = ?', { mileage, trim(plate) })
+    byPlate(MySQL.update.await, 'UPDATE `owned_vehicles` SET `mileage` = ? WHERE %s', { mileage, trim(plate) })
 end
 
 Bridge.Vehicles.transferOwner = function(plate, targetPlayerId)
     local uniqueId = Bridge.Framework.getUniqueId(targetPlayerId)
     if not uniqueId then return false end
 
-    local affected = MySQL.update.await(
-        'UPDATE `owned_vehicles` SET `owner` = ?, `nickname` = NULL, `favorite` = 0 WHERE TRIM(`plate`) = ?',
+    local affected = byPlate(MySQL.update.await,
+        'UPDATE `owned_vehicles` SET `owner` = ?, `nickname` = NULL, `favorite` = 0 WHERE %s',
         { uniqueId, trim(plate) }
     )
     return (affected or 0) > 0
@@ -147,11 +185,11 @@ end
 
 Bridge.Vehicles.setImpound = function(plate, impoundData)
     if impoundData then
-        MySQL.update.await('UPDATE `owned_vehicles` SET `impound_data` = ?, `stored` = 0 WHERE TRIM(`plate`) = ?', {
+        byPlate(MySQL.update.await, 'UPDATE `owned_vehicles` SET `impound_data` = ?, `stored` = 0 WHERE %s', {
             json.encode(impoundData), trim(plate),
         })
     else
-        MySQL.update.await('UPDATE `owned_vehicles` SET `impound_data` = NULL, `stored` = 1 WHERE TRIM(`plate`) = ?', { trim(plate) })
+        byPlate(MySQL.update.await, 'UPDATE `owned_vehicles` SET `impound_data` = NULL, `stored` = 1 WHERE %s', { trim(plate) })
     end
 end
 
