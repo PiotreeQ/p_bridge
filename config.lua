@@ -192,6 +192,7 @@ Config.Society = 'auto'
     m-Banking - mScripts Banking
     m-BossMenu - mScripts Boss Menu
     bcs_companymanager - Bagus Code Studio Company Manager
+    ox_core - ox_core group accounts (used under 'auto' only when no banking script above is installed)
     none - no society system
 
     -- open ticket on our discord if you want to add your society system [discord.gg/piotreqscripts]

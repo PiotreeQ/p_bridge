@@ -139,6 +139,7 @@ Bridge.Framework.getPlayerJob = function(playerId)
     local xPlayer = type(playerId) == 'number' and exports["ND_Core"]:getPlayer(playerId) or Bridge.Framework.getPlayerByUniqueId(playerId)
     if not xPlayer then
         lib.print.error(('No player found with ID: %s'):format(playerId))
+        return nil
     end
 
     return {
@@ -282,7 +283,7 @@ Bridge.Framework.addPlayerLicense = function(playerId, license)
         return false
     end
 
-    player.createLicense(license, os.time() + 99999999)
+    xPlayer.createLicense(license, os.time() + 99999999)
     return true
 end
 
@@ -329,15 +330,20 @@ end
 --@param playerId: number|string [existing player id or unique identifier]
 --@param requiredGroups: table [list of required groups]
 Bridge.Framework.checkPermissions = function(playerId, requiredGroups)
-    local xPlayer = type(playerId) == 'number' and exports['qbx_core']:GetPlayer(playerId) or exports['qbx_core']:GetPlayerByCitizenId(playerId)
+    local xPlayer = type(playerId) == 'number' and exports["ND_Core"]:getPlayer(playerId) or Bridge.Framework.getPlayerByUniqueId(playerId)
     if not xPlayer then
         lib.print.error(('No player found with ID: %s\nInvoker: %s'):format(playerId, GetInvokingResource() or GetCurrentResourceName()))
         return false
     end
+    if type(requiredGroups) ~= 'table' then return false end
 
+    local source = type(playerId) == 'number' and playerId or xPlayer.source
     for group, _ in pairs(requiredGroups) do
-        if xPlayer.getGroup(group) then
-            return true
+        if type(group) == 'string' then
+            if type(xPlayer.groups) == 'table' and xPlayer.groups[group] then return true end
+            if xPlayer.getGroup and xPlayer.getGroup(group) then return true end
+            -- ND admins are usually ACE groups (add_principal identifier.x group.admin)
+            if source and IsPlayerAceAllowed(tostring(source), ('group.%s'):format(group)) then return true end
         end
     end
 
@@ -385,6 +391,89 @@ end
 --@return position: nil
 Bridge.Framework.getLastPosition = function(playerId)
     return nil
+end
+
+-- Usable items: ND_Core has no usable-item registry of its own, items live in ox_inventory.
+-- One 'usingItem' hook per item. Registering the same item again (the script restarted)
+-- only swaps the callback, so hooks never stack up.
+local usableItems, usableHooks = {}, {}
+
+--@param itemName: string [name of the item to register]
+--@param itemFunction: function [called as itemFunction(playerId, item) when the item is used; item has name, slot, metadata]
+Bridge.Framework.registerItem = function(itemName, itemFunction)
+    if type(itemName) ~= 'string' or itemFunction == nil then return false end
+    usableItems[itemName] = itemFunction
+    if usableHooks[itemName] then return true end
+
+    if GetResourceState('ox_inventory') ~= 'started' then
+        lib.print.error(('registerItem(%s): ox_inventory is not started, the item can not be made usable'):format(itemName))
+        return false
+    end
+
+    usableHooks[itemName] = exports['ox_inventory']:registerHook('usingItem', function(payload)
+        local callback = usableItems[itemName]
+        if not callback or type(payload) ~= 'table' then return end
+        local ok, err = pcall(callback, payload.source, payload.item, payload)
+        if not ok then
+            lib.print.error(('Usable item %s failed: %s'):format(itemName, err))
+        end
+        -- handled here: ox_inventory doesn't consume the item or run anything else for it
+        return false
+    end, { itemFilter = { [itemName] = true } })
+
+    return true
+end
+
+-- Job / group labels, cached for a minute
+local jobLabelsCache, jobLabelsAt = nil, 0
+
+--@return labels: table [{ [jobName] = label }]
+Bridge.Framework.getJobLabels = function()
+    if jobLabelsCache and GetGameTimer() - jobLabelsAt < 60000 then return jobLabelsCache end
+    local labels = {}
+    -- ND_Core keeps its groups in its config
+    local ok, groups = pcall(function() return exports['ND_Core']:getConfig('groups') end)
+    if not ok or type(groups) ~= 'table' then
+        ok, groups = pcall(function()
+            local config = exports['ND_Core']:getConfig()
+            return type(config) == 'table' and config.groups or nil
+        end)
+    end
+    if ok and type(groups) == 'table' then
+        for name, group in pairs(groups) do
+            labels[name] = type(group) == 'table' and group.label or name
+        end
+    end
+    jobLabelsCache, jobLabelsAt = labels, GetGameTimer()
+    return labels
+end
+
+--@param playerId: number [player id]
+--@return boolean [ND_Core has no duty system: always on duty]
+Bridge.Framework.CheckJobDuty = function(playerId)
+    if GetResourceState('piotreq_jobcore') == 'started' then
+        local identifier = Bridge.Framework.getUniqueId(playerId)
+        return identifier and exports['piotreq_jobcore']:isPlayerOnDuty(identifier) or false
+    end
+    return true
+end
+
+-- Offline players. Rows carry identifier / firstname / lastname like the other frameworks.
+local OFFLINE_QUERY = 'SELECT charid, identifier, firstname, lastname FROM nd_characters'
+
+--@param citizenId: string|number [charid]
+--@return playerData: table|nil [offline character data]
+Bridge.Framework.getOfflinePlayerByCitizenId = function(citizenId)
+    local charId = tonumber(citizenId)
+    if not charId then return nil end
+    return MySQL.single.await(OFFLINE_QUERY .. ' WHERE charid = ? LIMIT 1', { charId })
+end
+
+--@param identifier: string [player identifier, as getUniqueId returns it]
+--@return playerData: table|nil [the most recent character of that player]
+Bridge.Framework.getOfflinePlayerByUniqueId = function(identifier)
+    if type(identifier) ~= 'string' then return nil end
+    return MySQL.single.await(OFFLINE_QUERY .. ' WHERE identifier = ? ORDER BY charid DESC LIMIT 1', { identifier })
 end
 
 Bridge.Framework.name = 'nd'

@@ -140,13 +140,15 @@ Bridge.Framework.getPlayerJob = function(playerId)
     local xPlayer = type(playerId) == 'number' and Ox.GetPlayerFromFilter({ source = playerId }) or Ox.GetPlayerFromFilter({ identifier = playerId })
     if not xPlayer then
         lib.print.error(('No player found with ID: %s'):format(playerId))
+        return nil
     end
 
     local jobName = xPlayer.activeGroup
     local jobGrade = jobName and xPlayer.getGroup(jobName) or nil
+    local labels = jobName and Bridge.Framework.getJobLabels and Bridge.Framework.getJobLabels() or {}
     return {
         name = jobName or 'unemployed',
-        label = jobName or 'Unemployed',
+        label = jobName and (labels[jobName] or jobName) or 'Unemployed',
         grade = jobGrade or 0,
         grade_name = jobName or 'unemployed',
         grade_label = jobName or 'Unemployed'
@@ -226,13 +228,15 @@ Bridge.Framework.removeMoney = function(playerId, account, amount)
         lib.print.error('Black money removal is not supported in OX Framework.')
         return false
     elseif account == 'money' then
-        exports['ox_inventory']:RemoveItem(playerId, 'money', amount)
+        return exports['ox_inventory']:RemoveItem(playerId, 'money', amount) ~= false
     elseif account == 'bank' then
         local account = xPlayer.getAccount()
-        account.removeBalance({ amount = amount, message = 'No reason', overdraw = false })
+        local result = account.removeBalance({ amount = amount, message = 'No reason', overdraw = false })
+        if type(result) == 'table' then return result.success ~= false end
+        return result ~= false
     end
 
-    return true
+    return false
 end
 
 --@param playerId: number|string [existing player id or unique identifier]
@@ -240,7 +244,7 @@ end
 --@param amount: number [amount to add]
 --@return boolean [true if money was added successfully, false otherwise]
 Bridge.Framework.addMoney = function(playerId, account, amount)
-     local xPlayer = type(playerId) == 'number' and Ox.GetPlayerFromFilter({ source = playerId }) or Ox.GetPlayerFromFilter({ identifier = uniqueId })
+     local xPlayer = type(playerId) == 'number' and Ox.GetPlayerFromFilter({ source = playerId }) or Ox.GetPlayerFromFilter({ identifier = playerId })
     if not xPlayer then
         lib.print.error(('No player found with ID: %s\nInvoker: %s'):format(playerId, GetInvokingResource() or GetCurrentResourceName()))
         return false
@@ -262,7 +266,7 @@ end
 --@param license: string [license type, e.g., 'driver', 'weapon']
 --@return boolean [true if player has the license, false otherwise]
 Bridge.Framework.checkPlayerLicense = function(playerId, license)
-    local xPlayer = type(playerId) == 'number' and Ox.GetPlayerFromFilter({ source = playerId }) or Ox.GetPlayerFromFilter({ identifier = uniqueId })
+    local xPlayer = type(playerId) == 'number' and Ox.GetPlayerFromFilter({ source = playerId }) or Ox.GetPlayerFromFilter({ identifier = playerId })
     if not xPlayer then
         lib.print.error(('No player found with ID: %s\nInvoker: %s'):format(playerId, GetInvokingResource() or GetCurrentResourceName()))
         return false
@@ -275,7 +279,7 @@ end
 --@param license: string [license type, e.g., 'driver', 'weapon']
 --@return boolean [true if license has been added, false if not]
 Bridge.Framework.addPlayerLicense = function(playerId, license)
-    local xPlayer = type(playerId) == 'number' and Ox.GetPlayerFromFilter({ source = playerId }) or Ox.GetPlayerFromFilter({ identifier = uniqueId })
+    local xPlayer = type(playerId) == 'number' and Ox.GetPlayerFromFilter({ source = playerId }) or Ox.GetPlayerFromFilter({ identifier = playerId })
     if not xPlayer then
         lib.print.error(('No player found with ID: %s\nInvoker: %s'):format(playerId, GetInvokingResource() or GetCurrentResourceName()))
         return false
@@ -289,7 +293,7 @@ end
 --@param license: string [license type, e.g., 'driver', 'weapon']
 --@return boolean [true if license has been removed, false if not]
 Bridge.Framework.removePlayerLicense = function(playerId, license)
-    local xPlayer = type(playerId) == 'number' and Ox.GetPlayerFromFilter({ source = playerId }) or Ox.GetPlayerFromFilter({ identifier = uniqueId })
+    local xPlayer = type(playerId) == 'number' and Ox.GetPlayerFromFilter({ source = playerId }) or Ox.GetPlayerFromFilter({ identifier = playerId })
     if not xPlayer then
         lib.print.error(('No player found with ID: %s\nInvoker: %s'):format(playerId, GetInvokingResource() or GetCurrentResourceName()))
         return false
@@ -304,7 +308,7 @@ end
 --@param value: any [metadata value]
 --@return boolean [true if metadata has been set, false if not]
 Bridge.Framework.setPlayerMetadata = function(playerId, key, value)
-    local xPlayer = type(playerId) == 'number' and Ox.GetPlayerFromFilter({ source = playerId }) or Ox.GetPlayerFromFilter({ identifier = uniqueId })
+    local xPlayer = type(playerId) == 'number' and Ox.GetPlayerFromFilter({ source = playerId }) or Ox.GetPlayerFromFilter({ identifier = playerId })
     if not xPlayer then
         lib.print.error(('No player found with ID: %s\nInvoker: %s'):format(playerId, GetInvokingResource() or GetCurrentResourceName()))
         return false
@@ -317,7 +321,7 @@ end
 --@param playerId: number|string [existing player id or unique identifier]
 --@param requiredGroups: table [list of required groups]
 Bridge.Framework.checkPermissions = function(playerId, requiredGroups)
-    local xPlayer = type(playerId) == 'number' and Ox.GetPlayerFromFilter({ source = playerId }) or Ox.GetPlayerFromFilter({ identifier = uniqueId })
+    local xPlayer = type(playerId) == 'number' and Ox.GetPlayerFromFilter({ source = playerId }) or Ox.GetPlayerFromFilter({ identifier = playerId })
     if not xPlayer then
         lib.print.error(('No player found with ID: %s\nInvoker: %s'):format(playerId, GetInvokingResource() or GetCurrentResourceName()))
         return false
@@ -375,6 +379,85 @@ end
 --@return position: nil
 Bridge.Framework.getLastPosition = function(playerId)
     return nil
+end
+
+-- Usable items: ox_core has no usable-item registry of its own, items live in ox_inventory.
+-- One 'usingItem' hook per item. Registering the same item again (the script restarted)
+-- only swaps the callback, so hooks never stack up.
+local usableItems, usableHooks = {}, {}
+
+--@param itemName: string [name of the item to register]
+--@param itemFunction: function [called as itemFunction(playerId, item) when the item is used; item has name, slot, metadata]
+Bridge.Framework.registerItem = function(itemName, itemFunction)
+    if type(itemName) ~= 'string' or itemFunction == nil then return false end
+    usableItems[itemName] = itemFunction
+    if usableHooks[itemName] then return true end
+
+    if GetResourceState('ox_inventory') ~= 'started' then
+        lib.print.error(('registerItem(%s): ox_inventory is not started, the item can not be made usable'):format(itemName))
+        return false
+    end
+
+    usableHooks[itemName] = exports['ox_inventory']:registerHook('usingItem', function(payload)
+        local callback = usableItems[itemName]
+        if not callback or type(payload) ~= 'table' then return end
+        local ok, err = pcall(callback, payload.source, payload.item, payload)
+        if not ok then
+            lib.print.error(('Usable item %s failed: %s'):format(itemName, err))
+        end
+        -- handled here: ox_inventory doesn't consume the item or run anything else for it
+        return false
+    end, { itemFilter = { [itemName] = true } })
+
+    return true
+end
+
+-- Job / group labels, cached for a minute
+local jobLabelsCache, jobLabelsAt = nil, 0
+
+--@return labels: table [{ [jobName] = label }]
+Bridge.Framework.getJobLabels = function()
+    if jobLabelsCache and GetGameTimer() - jobLabelsAt < 60000 then return jobLabelsCache end
+    local labels = {}
+    local ok, rows = pcall(MySQL.query.await, 'SELECT name, label FROM ox_groups')
+    if ok and type(rows) == 'table' then
+        for i = 1, #rows do
+            labels[rows[i].name] = rows[i].label or rows[i].name
+        end
+    end
+    jobLabelsCache, jobLabelsAt = labels, GetGameTimer()
+    return labels
+end
+
+--@param playerId: number [player id]
+--@return boolean [ox_core has no duty system: always on duty]
+Bridge.Framework.CheckJobDuty = function(playerId)
+    if GetResourceState('piotreq_jobcore') == 'started' then
+        local identifier = Bridge.Framework.getUniqueId(playerId)
+        return identifier and exports['piotreq_jobcore']:isPlayerOnDuty(identifier) or false
+    end
+    return true
+end
+
+-- Offline players. Rows carry identifier / firstname / lastname like the other frameworks:
+-- identifier matches getUniqueId (the primary identifier ox_core keeps in `users`).
+local OX_IDENTIFIERS = { license2 = true, license = true, steam = true, fivem = true, discord = true }
+local primaryIdentifier = GetConvar('ox:primaryIdentifier', 'license2')
+if not OX_IDENTIFIERS[primaryIdentifier] then primaryIdentifier = 'license2' end
+local OFFLINE_QUERY = ('SELECT c.charId, c.stateId, c.firstName AS firstname, c.lastName AS lastname, u.%s AS identifier FROM characters c JOIN users u ON u.userId = c.userId'):format(primaryIdentifier)
+
+--@param citizenId: string|number [charId, or the stateId players see in game]
+--@return playerData: table|nil [offline character data]
+Bridge.Framework.getOfflinePlayerByCitizenId = function(citizenId)
+    if citizenId == nil then return nil end
+    return MySQL.single.await(OFFLINE_QUERY .. ' WHERE c.charId = ? OR c.stateId = ? LIMIT 1', { tonumber(citizenId) or -1, tostring(citizenId) })
+end
+
+--@param identifier: string [primary identifier, as getUniqueId returns it]
+--@return playerData: table|nil [the most recent character of that player]
+Bridge.Framework.getOfflinePlayerByUniqueId = function(identifier)
+    if type(identifier) ~= 'string' then return nil end
+    return MySQL.single.await(OFFLINE_QUERY .. (' WHERE u.%s = ? ORDER BY c.charId DESC LIMIT 1'):format(primaryIdentifier), { identifier })
 end
 
 Bridge.Framework.name = 'ox'

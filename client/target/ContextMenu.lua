@@ -16,7 +16,7 @@ Bridge.Target.targets = {}
 local ECM = exports['ContextMenu']
 
 local registry = {
-    global      = {},
+    ['global']  = {}, -- `global` is a reserved word on Lua 5.5 (FiveM for GTAV Enhanced): keep it a string key
     player      = {},
     vehicle     = {},
     model       = {},
@@ -61,7 +61,7 @@ ECM:Register(function(screenPosition, hitSomething, worldPosition, hitEntity, no
     local playerCoords = GetEntityCoords(PlayerPedId())
     local distance = #(worldPosition - playerCoords)
 
-    for _, opt in pairs(registry.global) do
+    for _, opt in pairs(registry['global']) do
         tryAddItem(opt, hitEntity, distance, worldPosition)
     end
 
@@ -126,14 +126,14 @@ Bridge.Target.addGlobal = function(options)
     for i = 1, #options do
         Bridge.Target.targets[resourceName] = Bridge.Target.targets[resourceName] or {}
         table.insert(Bridge.Target.targets[resourceName], {type = 'global', name = options[i].name})
-        registry.global[options[i].name] = options[i]
+        registry['global'][options[i].name] = options[i]
     end
 end
 
 --@param optionNames: string | string[] [names of the options to remove]
 Bridge.Target.removeGlobal = function(optionNames)
     for _, name in ipairs(toArray(optionNames)) do
-        registry.global[name] = nil
+        registry['global'][name] = nil
     end
 end
 
