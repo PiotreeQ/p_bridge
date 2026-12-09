@@ -1,8 +1,12 @@
 ## Overview
-pScripts Bridge is a Core library required for pScripts Resources. It provides essential functions and configuration options to ensure that scripts work seamlessly on your server.
+pScripts Bridge is a Core library required for [pScripts](https://pscripts-store.com) resources. It provides essential functions and configuration options to ensure that scripts work seamlessly on your server.
 ## Features
 - Configure your framework, target system, sound system, and other essential settings in one place.
 - Plug-and-Play: Once set up, all our resources will work effortlessly without additional configuration.
 - Open-Source: Modify and extend the library to fit your server's needs.
+## Documentation
+Setup guide: https://pscripts-store.com/docs/information/p-bridge
+## Scripts using p_bridge
+Police, EMS, DOJ and mechanic jobs with MDTs, banking, inventory and more for ESX, QBCore and Qbox: https://pscripts-store.com/scripts
 ## Support
 For issues or feature requests, open a ticket on the [Discord](https://discord.gg/piotreqscripts).
