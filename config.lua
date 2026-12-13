@@ -193,6 +193,7 @@ Config.Society = 'auto'
     m-Banking - mScripts Banking
     m-BossMenu - mScripts Boss Menu
     bcs_companymanager - Bagus Code Studio Company Manager
+    lation_banking - Lation Banking
     ox_core - ox_core group accounts (used under 'auto' only when no banking script above is installed)
     none - no society system
 
@@ -214,6 +215,7 @@ Config.BossMenu = 'auto'
     bablo-bossmenu - Bablo Boss Menu
     m-BossMenu - mScripts Boss Menu
     bcs_companymanager - Bagus Code Studio Company Manager
+    lation_jobs - Lation Jobs
     standalone - no boss menu system
 
     -- open ticket on our discord if you want to add your boss menu system [discord.gg/piotreqscripts]
