@@ -129,6 +129,7 @@ Config.CarKeys = 'auto'
     brutal_carkeys - Brutal Car Keys
     sna-vehiclekeys - Sna Vehicle Keys
     mani-keys - Mani Car Keys
+    jg-vehiclekeys - JG Vehicle Keys
     none - no car keys system
 
     -- open ticket on our discord if you want to add your car keys system [discord.gg/piotreqscripts]
@@ -231,6 +232,9 @@ Config.Fuel = 'auto'
     codem-fuel - CodeM Fuel [codem-fuel resource name]
     myFuel - myFuel
     qs-fuelstations - Quasar Fuel Stations
+    Renewed-Fuel - Renewed Fuel
+    okokGasStation - okokGasStation
+    lyre_fuel - lyre_fuel
     none - no fuel system
     
     -- open ticket on our discord if you want to add your fuel system [discord.gg/piotreqscripts]
