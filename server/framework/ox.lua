@@ -461,3 +461,78 @@ Bridge.Framework.getOfflinePlayerByUniqueId = function(identifier)
 end
 
 Bridge.Framework.name = 'ox'
+
+-- ===== jobs and statuses (also used by p_restaurants) ==========================
+-- ox_core has groups instead of one job: the job is the character's active group.
+-- NOT BEEN ABLE TO TEST IT, CREATE PULL REQUEST IF THERE IS SOME ISSUES :)
+
+--@return jobs: table [{ [jobName] = { [grade] = { name, label, grade } } }]
+Bridge.Framework.getJobs = function()
+    local jobsData = {}
+    local ok, rows = pcall(MySQL.query.await, 'SELECT `group` AS name, grade, label FROM ox_group_grades')
+    for _, row in ipairs(ok and rows or {}) do
+        jobsData[row.name] = jobsData[row.name] or {}
+        jobsData[row.name][tonumber(row.grade)] = { name = row.label, label = row.label, grade = tonumber(row.grade) }
+    end
+    return jobsData
+end
+
+--@param playerId: number [existing player id]
+--@param jobName: string [group name, 'unemployed' = leave the active group]
+--@param jobGrade: number
+Bridge.Framework.SetJob = function(playerId, jobName, jobGrade)
+    local player = Ox.GetPlayerFromFilter({ source = playerId })
+    if not player then return false end
+    if jobName == 'unemployed' or (tonumber(jobGrade) or 0) < 0 then
+        local current = player.activeGroup
+        if current then player.setGroup(current, 0) end
+        return true
+    end
+    player.setGroup(jobName, math.max(1, tonumber(jobGrade) or 1))
+    if player.setActiveGroup then player.setActiveGroup(jobName) end
+    return true
+end
+
+local function oxCharId(uniqueId)
+    if tonumber(uniqueId) then return tonumber(uniqueId) end
+    local row = Bridge.Framework.getOfflinePlayerByUniqueId(uniqueId)
+    return row and tonumber(row.charId) or nil
+end
+
+--@param uniqueId: string|number [primary identifier (getUniqueId) or charId]
+Bridge.Framework.SetOfflineJob = function(uniqueId, jobName, jobGrade)
+    local charId = oxCharId(uniqueId)
+    if not charId then return false end
+    local ok = pcall(function()
+        if jobName == 'unemployed' then
+            MySQL.update.await('DELETE FROM character_groups WHERE charId = ? AND isActive = 1', { charId })
+        else
+            MySQL.update.await('UPDATE character_groups SET isActive = 0 WHERE charId = ?', { charId })
+            MySQL.insert.await('INSERT INTO character_groups (charId, name, grade, isActive) VALUES (?, ?, ?, 1) ON DUPLICATE KEY UPDATE grade = VALUES(grade), isActive = 1',
+                { charId, jobName, math.max(1, tonumber(jobGrade) or 1) })
+        end
+    end)
+    return ok
+end
+
+--@param jobName: string
+--@return members: { { identifier: string, name: string, grade: number } }
+Bridge.Framework.getJobMembers = function(jobName)
+    local out = {}
+    local ok, rows = pcall(MySQL.query.await, ('SELECT c.firstName AS firstname, c.lastName AS lastname, g.grade, u.%s AS identifier FROM character_groups g JOIN characters c ON c.charId = g.charId JOIN users u ON u.userId = c.userId WHERE g.name = ?'):format(primaryIdentifier), { jobName })
+    for _, row in ipairs(ok and rows or {}) do
+        out[#out + 1] = { identifier = row.identifier, name = ('%s %s'):format(row.firstname or '', row.lastname or ''), grade = tonumber(row.grade) or 0 }
+    end
+    return out
+end
+
+--@param playerId: number
+--@param statuses: { [string]: number } [percent of a full bar to fill, e.g. { hunger = 20 }; ox_core counts hunger up, so it goes down]
+Bridge.Framework.addStatus = function(playerId, statuses)
+    local player = Ox.GetPlayerFromFilter({ source = playerId })
+    if not player or type(statuses) ~= 'table' then return false end
+    for name, value in pairs(statuses) do
+        if tonumber(value) and value > 0 then pcall(player.removeStatus, name, value) end
+    end
+    return true
+end

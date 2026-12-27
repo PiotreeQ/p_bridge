@@ -101,7 +101,7 @@ Bridge.Framework.getJobs = function()
         if not jobsData[v.job_name] then
             jobsData[v.job_name] = {}
         end
-        jobsData[v.job_name][v.grade] = { name = v.name, label = v.label, grade = v.grade, job_name = v.job_name }
+        jobsData[v.job_name][v.grade] = { name = v.name, label = v.label, grade = v.grade, job_name = v.job_name, salary = v.salary }
     end
     return jobsData
 end
@@ -675,3 +675,28 @@ Bridge.Framework.getLastPosition = function(playerId)
 end
 
 Bridge.Framework.name = 'esx'
+
+-- ===== jobs and statuses (also used by p_restaurants) ==========================
+
+--@param jobName: string [job name]
+--@return members: { { identifier: string, name: string, grade: number } } [every character on the job, online or not]
+Bridge.Framework.getJobMembers = function(jobName)
+    local out = {}
+    local rows = MySQL.query.await('SELECT identifier, firstname, lastname, job_grade FROM users WHERE job = ?', { jobName }) or {}
+    for i = 1, #rows do
+        local row = rows[i]
+        out[#out + 1] = { identifier = row.identifier, name = ('%s %s'):format(row.firstname or '', row.lastname or ''), grade = tonumber(row.job_grade) or 0 }
+    end
+    return out
+end
+
+--@param playerId: number [existing player id]
+--@param statuses: { [string]: number } [percent of a full bar to add, e.g. { hunger = 20, thirst = 10 }]
+--@return boolean
+Bridge.Framework.addStatus = function(playerId, statuses)
+    if type(statuses) ~= 'table' then return false end
+    for name, value in pairs(statuses) do
+        if tonumber(value) and value > 0 then TriggerClientEvent('esx_status:add', playerId, name, math.floor(value * 10000)) end
+    end
+    return true
+end

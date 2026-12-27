@@ -12,6 +12,20 @@ end
 
 Bridge.Inventory = {}
 
+local INV_PREFIXES = { player = true, stash = true, trunk = true, glovebox = true, container = true, drop = true, dumpster = true }
+
+-- server-side id of a shared stash opened as { id = stashId }
+local function stashInv(stashId)
+    return ('stash:%s'):format(stashId)
+end
+
+-- player ids and one_inventory ids ('trunk:<plate>', ...) stay, a plain stash id gets its 'stash:' prefix
+local function toInv(invId)
+    if tonumber(invId) then return tonumber(invId) end
+    local prefix = tostring(invId):match('^(%a+):')
+    return prefix and INV_PREFIXES[prefix] and invId or stashInv(invId)
+end
+
 --@param playerId: number [existing player id]
 --@return items: table [{name: string, count: number, metadata: table, slot: number}]
 Bridge.Inventory.getPlayerItems = function(playerId)
@@ -30,8 +44,9 @@ end
 --@param itemCount: number [amount of items to add]
 --@param itemMetadata: table [item metadata, optional]
 --@param itemSlot: number [item slot, optional]
+--@return success: boolean
 Bridge.Inventory.addItem = function(playerId, itemName, itemCount, itemMetadata, itemSlot)
-    exports['one_inventory']:AddItem(playerId, itemName, itemCount, itemMetadata, itemSlot)
+    return exports['one_inventory']:AddItem(toInv(playerId), itemName, itemCount, itemMetadata, itemSlot) and true or false
 end
 
 --@param playerId: number [existing player id]
@@ -68,12 +83,31 @@ Bridge.Inventory.createShop = function(shopName, data)
     end
 
     Citizen.Wait(100)
+
+    -- ox shop items -> one_inventory: count 0 = infinite stock, a grade is a per-item jobs map
+    local items = {}
+    for _, item in pairs(data.inventory or {}) do
+        local entry = table.clone(item)
+        entry.count = item.count or 0
+        entry.licenses = item.licenses or item.license
+        if item.grade and type(data.groups) == 'table' and not item.jobs then
+            entry.jobs = {}
+            for job in pairs(data.groups) do
+                entry.jobs[job] = type(item.grade) == 'table' and math.min(table.unpack(item.grade)) or item.grade
+            end
+        end
+        items[#items + 1] = entry
+    end
+
+    local locations = data.locations
+    local single = locations and #locations == 1
     exports['one_inventory']:RegisterShop({
         name = shopName,
         label = data.name or data.label or 'Shop',
-        coords = data.coords or data.locations,
+        coords = data.coords or (single and locations[1]) or nil,
+        locations = not single and locations or nil,
         jobs = data.groups,
-        inventory = data.inventory
+        inventory = items
     })
 end
 
@@ -92,11 +126,6 @@ end
 -- bigger of the caller's and the registered size (guard.lua getStashInfo).
 Bridge.Inventory.registerStash = function(stashId, label, slots, weight)
     return
-end
-
--- server-side id of a shared stash opened as { id = stashId }
-local function stashInv(stashId)
-    return ('stash:%s'):format(stashId)
 end
 
 --@param stashId: string [stash id]
@@ -135,29 +164,46 @@ end
 ---@param slot: number [slot index]
 ---@param metadata: table [new metadata to write to the slot]
 Bridge.Inventory.setMetadata = function(playerId, slot, metadata)
-    -- plain stash ids map to their 'stash:<id>' inventory
-    local inv = tonumber(playerId) or (tostring(playerId):find(':', 1, true) and playerId or stashInv(playerId))
     local ok, result = pcall(function()
-        return exports['one_inventory']:SetItemMetadata(inv, slot, metadata or {})
+        return exports['one_inventory']:SetItemMetadata(toInv(playerId), slot, metadata or {})
     end)
     return ok and result ~= false
 end
 
 ---@param invId: number|string [player id or stash/inventory id]
----@return inventory: table|nil [{ slots, weight, maxWeight, ... }]
+---@return inventory: table|nil [{ items = { [slot] = { name, count, metadata, slot } }, weight, maxWeight, ... }]
 Bridge.Inventory.getInventory = function(invId)
-    return exports['one_inventory']:GetInventory(invId)
+    invId = toInv(invId)
+    local inventory = exports['one_inventory']:GetInventory(invId)
+    if not inventory then return nil end
+
+    -- one_inventory keeps the items under 'slots', callers read ox's 'items'
+    local out = table.clone(inventory)
+    out.items = {}
+    for _, item in pairs(exports['one_inventory']:GetInventoryItems(invId) or {}) do
+        out.items[item.slot] = item
+    end
+    return out
 end
 
 ---@param invId: number|string [player id or stash/inventory id]
 Bridge.Inventory.clearInventory = function(invId)
-    exports['one_inventory']:ClearInventory(invId)
+    exports['one_inventory']:ClearInventory(toInv(invId))
 end
 
----@param event: string [one_inventory hook name, e.g. 'beforeItemAdd']
+-- hook names of ox_inventory: one_inventory runs them with ox's payload and ids through its ox exports
+local OX_HOOKS = {
+    swapItems = true, buyItem = true, createItem = true, openInventory = true,
+    openShop = true, usingItem = true, craftItem = true,
+}
+
+---@param event: string [ox_inventory hook name ('swapItems') or one_inventory hook name ('beforeItemAdd')]
 ---@param cb: function [hook callback, return false to cancel]
 ---@param options: table|nil [hook options, e.g. { itemFilter, inventoryFilter, typeFilter }]
 ---@return id: number|nil [hook id]
 Bridge.Inventory.registerHook = function(event, cb, options)
+    if OX_HOOKS[event] then
+        return exports['ox_inventory']:registerHook(event, cb, options)
+    end
     return exports['one_inventory']:RegisterHook(event, cb, options)
 end

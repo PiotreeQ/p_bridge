@@ -13,7 +13,8 @@ end
 Bridge.Inventory = {}
 
 Bridge.Inventory.openInventory = function(invType, data)
-    if invType == 'stash' and type(data) == 'table' then
+    if invType == 'stash' then
+        if type(data) ~= 'table' then data = { id = data } end
         -- opens the shared 'stash:<id>' inventory the server exports use, with
         -- the bigger of the caller's and the registered size
         local stashId, slots, maxWeight, label = Bridge.Utils.resolveStash(data)
@@ -24,6 +25,14 @@ Bridge.Inventory.openInventory = function(invType, data)
             maxWeight = maxWeight,
         })
         return
+    end
+    -- shops open by name, players by server id (callers pass ox's { type = shop } / { id = player })
+    if type(data) == 'table' then
+        if invType == 'shop' then
+            data = data.type or data.id
+        elseif invType == 'player' then
+            data = tonumber(data.id or data.owner)
+        end
     end
     exports['one_inventory']:OpenInventory(invType, data)
 end

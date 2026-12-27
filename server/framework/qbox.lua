@@ -127,6 +127,7 @@ Bridge.Framework.getJobs = function()
                 name = gradeData.isboss and 'boss' or gradeData.name,
                 label = gradeData.name,
                 grade = tonumber(grade),
+                salary = gradeData.payment,
             }
         end
     end
@@ -672,3 +673,42 @@ Bridge.Framework.getLastPosition = function(playerId)
 end
 
 Bridge.Framework.name = 'qbox'
+
+-- ===== jobs and statuses (also used by p_restaurants) ==========================
+
+local function decodeJsonTable(value)
+    if type(value) == 'table' then return value end
+    if type(value) ~= 'string' then return {} end
+    local ok, result = pcall(json.decode, value)
+    return ok and type(result) == 'table' and result or {}
+end
+
+--@param jobName: string [job name]
+--@return members: { { identifier: string, name: string, grade: number } } [every character on the job, online or not]
+Bridge.Framework.getJobMembers = function(jobName)
+    local out = {}
+    local rows = MySQL.query.await("SELECT citizenid, charinfo, job FROM players WHERE JSON_UNQUOTE(JSON_EXTRACT(job, '$.name')) = ?", { jobName }) or {}
+    for i = 1, #rows do
+        local info, job = decodeJsonTable(rows[i].charinfo), decodeJsonTable(rows[i].job)
+        out[#out + 1] = { identifier = rows[i].citizenid, name = ('%s %s'):format(info.firstname or '', info.lastname or ''),
+            grade = tonumber(type(job.grade) == 'table' and job.grade.level or job.grade) or 0 }
+    end
+    return out
+end
+
+--@param playerId: number [existing player id]
+--@param statuses: { [string]: number } [percent of a full bar to add, e.g. { hunger = 20, thirst = 10 }]
+--@return boolean
+Bridge.Framework.addStatus = function(playerId, statuses)
+    local player = exports['qbx_core']:GetPlayer(playerId)
+    if not player or type(statuses) ~= 'table' then return false end
+    local meta = player.PlayerData.metadata or {}
+    for name, value in pairs(statuses) do
+        if tonumber(value) and value > 0 then
+            player.Functions.SetMetaData(name, math.min(100, (tonumber(meta[name]) or 0) + value))
+        end
+    end
+    meta = player.PlayerData.metadata or {}
+    TriggerClientEvent('hud:client:UpdateNeeds', playerId, meta.hunger, meta.thirst)
+    return true
+end

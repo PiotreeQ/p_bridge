@@ -3,7 +3,7 @@ game 'gta5'
 author 'pScripts [tebex.pscripts.store]'
 lua54 'yes'
 description 'pScripts - Official Bridge'
-version '1.4.4'
+version '1.4.5'
 
 client_scripts {
     'client/main.lua',
@@ -36,7 +36,8 @@ server_scripts {
     'server/dispatch/*.lua',
     'server/notify/*.lua',
     'server/society/*.lua',
-    'server/guard.lua' -- last: wraps the adapters' removeMoney / removeItem
+    'server/guard.lua', -- wraps the adapters' removeMoney / removeItem
+    'server/fallbacks.lua' -- last: what an adapter lacks, built from what every adapter has
 }
 
 shared_scripts {

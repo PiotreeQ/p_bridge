@@ -477,3 +477,94 @@ Bridge.Framework.getOfflinePlayerByUniqueId = function(identifier)
 end
 
 Bridge.Framework.name = 'nd'
+
+-- ===== jobs and statuses (also used by p_restaurants) ==========================
+-- ND_Core keeps the job as a group with isJob, ranks from its config (rank = position in `ranks`).
+-- NOT BEEN ABLE TO TEST IT, CREATE PULL REQUEST IF THERE IS SOME ISSUES :)
+
+local function ndGroups()
+    local ok, groups = pcall(function() return exports['ND_Core']:getConfig('groups') end)
+    if not ok or type(groups) ~= 'table' then
+        ok, groups = pcall(function()
+            local config = exports['ND_Core']:getConfig()
+            return type(config) == 'table' and config.groups or nil
+        end)
+    end
+    return ok and type(groups) == 'table' and groups or {}
+end
+
+--@return jobs: table [{ [jobName] = { [grade] = { name, label, grade } } }]
+Bridge.Framework.getJobs = function()
+    local jobsData = {}
+    for name, group in pairs(ndGroups()) do
+        jobsData[name] = {}
+        for rank, rankName in ipairs(type(group) == 'table' and group.ranks or {}) do
+            local label = type(rankName) == 'table' and (rankName.label or rankName.name) or tostring(rankName)
+            jobsData[name][rank] = { name = label, label = label, grade = rank }
+        end
+    end
+    return jobsData
+end
+
+Bridge.Framework.SetJob = function(playerId, jobName, jobGrade)
+    local player = exports['ND_Core']:getPlayer(playerId)
+    if not player then return false end
+    if jobName == 'unemployed' then
+        if player.job and player.removeGroup then player.removeGroup(player.job) end
+        return true
+    end
+    player.setJob(jobName, math.max(1, tonumber(jobGrade) or 1))
+    return true
+end
+
+local function decodeJsonTable(value)
+    if type(value) == 'table' then return value end
+    local ok, result = pcall(json.decode, value or '')
+    return ok and type(result) == 'table' and result or {}
+end
+
+--@param uniqueId: string|number [identifier (getUniqueId) or charid]
+Bridge.Framework.SetOfflineJob = function(uniqueId, jobName, jobGrade)
+    local row = tonumber(uniqueId) and MySQL.single.await('SELECT charid, `groups` FROM nd_characters WHERE charid = ?', { tonumber(uniqueId) })
+        or MySQL.single.await('SELECT charid, `groups` FROM nd_characters WHERE identifier = ? ORDER BY charid DESC LIMIT 1', { uniqueId })
+    if not row then return false end
+    local groups = decodeJsonTable(row.groups)
+    for name, group in pairs(groups) do
+        if type(group) == 'table' and group.isJob then groups[name] = nil end
+    end
+    if jobName ~= 'unemployed' then
+        local def = ndGroups()[jobName] or {}
+        local rank = math.max(1, tonumber(jobGrade) or 1)
+        local rankName = type(def.ranks) == 'table' and def.ranks[rank] or nil
+        groups[jobName] = { label = def.label or jobName, rank = rank, rankName = type(rankName) == 'table' and rankName.label or rankName, isJob = true }
+    end
+    return MySQL.update.await('UPDATE nd_characters SET `groups` = ? WHERE charid = ?', { json.encode(groups), row.charid }) > 0
+end
+
+--@param jobName: string
+--@return members: { { identifier: string, name: string, grade: number } }
+Bridge.Framework.getJobMembers = function(jobName)
+    local out = {}
+    local ok, rows = pcall(MySQL.query.await, 'SELECT identifier, firstname, lastname, `groups` FROM nd_characters WHERE `groups` LIKE ?', { ('%%"%s"%%'):format(jobName) })
+    for _, row in ipairs(ok and rows or {}) do
+        local group = decodeJsonTable(row.groups)[jobName]
+        if type(group) == 'table' and group.isJob then
+            out[#out + 1] = { identifier = row.identifier, name = ('%s %s'):format(row.firstname or '', row.lastname or ''), grade = tonumber(group.rank) or 0 }
+        end
+    end
+    return out
+end
+
+--@param playerId: number
+--@param statuses: { [string]: number } [percent of a full bar to add; ND_Core keeps them as metadata]
+Bridge.Framework.addStatus = function(playerId, statuses)
+    local player = exports['ND_Core']:getPlayer(playerId)
+    if not player or type(statuses) ~= 'table' then return false end
+    for name, value in pairs(statuses) do
+        if tonumber(value) and value > 0 then
+            local now = tonumber(player.getMetadata and player.getMetadata(name)) or 0
+            player.setMetadata(name, math.min(100, now + value))
+        end
+    end
+    return true
+end

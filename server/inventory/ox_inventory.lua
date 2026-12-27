@@ -2,6 +2,12 @@ if (Config.Inventory == 'auto' and not checkResource('ox_inventory')) or (Config
     return
 end
 
+-- one_inventory answers as 'ox_inventory' too (provide): under 'auto' its own adapter is the one to use
+if Config.Inventory == 'auto' then
+    local oneState = GetResourceState('one_inventory')
+    if oneState == 'started' or oneState == 'starting' then return end
+end
+
 while not Bridge do
     Citizen.Wait(0)
 end
