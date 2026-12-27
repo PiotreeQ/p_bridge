@@ -5,8 +5,8 @@ Bridge.Logs = {}
 Bridge.Logs.Send = function(playerId, title, message, webhook)
     Citizen.CreateThread(function()
         if not Config.Logs then return end
-        -- An empty webhook just means this log is disabled
-        if not webhook or webhook == '' then return end
+        -- No link (empty or the 'WEBHOOK_HERE' placeholder) just means this log is disabled
+        if type(webhook) ~= 'string' or not webhook:find('^https?://') then return end
         if not message then
             lib.print.error(('No message provided for logging [%s]'):format(GetInvokingResource() or cache.resource))
             return
