@@ -32,7 +32,36 @@ local function syncDeadState(playerData)
     end
 end
 
+-- fetchPlayerJob / CheckJobDuty are called every frame from target canInteract checks, and each
+-- GetPlayerData call copies the whole PlayerData from qbx_core. Keep the job for a short moment;
+-- the events below drop it as soon as it changes. A missing job is never cached.
+local JOB_CACHE_TTL = 500
+local cachedJob = nil
+local cachedJobExpires = 0
+
+local function clearJobCache()
+    cachedJob = nil
+    cachedJobExpires = 0
+end
+
+local function getCachedJob()
+    local now = GetGameTimer()
+    if cachedJob and cachedJobExpires > now then
+        return cachedJob
+    end
+
+    cachedJob = exports['qbx_core']:GetPlayerData()?.job
+    cachedJobExpires = now + JOB_CACHE_TTL
+    return cachedJob
+end
+
+RegisterNetEvent('QBCore:Client:OnJobUpdate', clearJobCache)
+RegisterNetEvent('QBCore:Client:SetDuty', clearJobCache)
+RegisterNetEvent('QBCore:Client:OnPlayerLoaded', clearJobCache)
+RegisterNetEvent('QBCore:Client:OnPlayerUnload', clearJobCache)
+
 RegisterNetEvent('QBCore:Player:SetPlayerData', function(xPlayer)
+    clearJobCache() -- before the event below, its listeners read the job
     syncDeadState(xPlayer)
     TriggerEvent('p_bridge/client/setPlayerData', xPlayer)
 end)
@@ -54,7 +83,7 @@ end
 
 --@return { name: string, label: string, grade: number }
 Bridge.Framework.fetchPlayerJob = function()
-    local job = exports['qbx_core']:GetPlayerData()?.job
+    local job = getCachedJob()
     if not job then
         return { name = 'unemployed', label = 'Unemployed', grade = 0 } -- if PlayerData is not loaded yet, return a default job
     end
@@ -91,7 +120,7 @@ Bridge.Framework.CheckJobDuty = function()
         return dutyData?.status == 1
     end
 
-    local onDuty = exports['qbx_core']:GetPlayerData()?.job?.onduty
+    local onDuty = getCachedJob()?.onduty
     return onDuty == true
 end
 
@@ -105,7 +134,7 @@ end
 
 --@return { name: string, label: string, grade: number, gradeLabel: string, salary: number, onDuty: boolean }
 Bridge.Framework.getJobInfo = function()
-    local job = exports['qbx_core']:GetPlayerData()?.job or {}
+    local job = getCachedJob() or {}
     return {
         name = job.name or 'unemployed',
         label = job.label or job.name or 'Unemployed',
@@ -130,6 +159,7 @@ RegisterNetEvent('QBCore:Player:SetPlayerData', function(playerData)
 end)
 
 RegisterNetEvent('qbx_core:client:playerLoggedOut', function()
+    clearJobCache()
     TriggerEvent('p_bridge/client/playerUnloaded')
 end)
 
