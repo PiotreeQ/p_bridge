@@ -364,7 +364,7 @@ Bridge.Inventory.registerHook = function(event, cb, options)
     if not event:find(':', 1, true) then
         event = 'hex_4_inventory:' .. event
     end
-    return exports['hex_4_inventory']:AddHook(event, cb)
+    return exports['hex_4_inventory']:AddHook(event, InvUtils.ownedCallback(cb))
 end
 
 ---@param hookId: string [hook id returned by registerHook]

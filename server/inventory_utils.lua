@@ -3,6 +3,37 @@
 
 InvUtils = {}
 
+-- Hook callbacks by the resource that registered them: { [resource] = { { cb = function }, ... } }
+local ownedCallbacks = {}
+
+-- The inventory sees p_bridge as the owner of every hook, so it keeps calling the callback
+-- of a script that was stopped or restarted. The returned wrapper does nothing (and returns
+-- nothing, so the action is not cancelled) once the script that registered it stops.
+-- Call it directly from registerHook, before any Wait: it reads GetInvokingResource().
+function InvUtils.ownedCallback(cb)
+    local owner = GetInvokingResource()
+    if not cb or not owner or owner == GetCurrentResourceName() then return cb end
+
+    local entry = { cb = cb }
+    ownedCallbacks[owner] = ownedCallbacks[owner] or {}
+    table.insert(ownedCallbacks[owner], entry)
+
+    return function(...)
+        local callback = entry.cb
+        if not callback then return end
+        return callback(...)
+    end
+end
+
+AddEventHandler('onResourceStop', function(resourceName)
+    local entries = ownedCallbacks[resourceName]
+    if not entries then return end
+    ownedCallbacks[resourceName] = nil
+    for i = 1, #entries do
+        entries[i].cb = nil
+    end
+end)
+
 -- Calls the first export of `names` that exists on `resource`.
 -- A missing export ("No such export") falls through to the next name; any other
 -- error stops (the export exists but failed, retrying an alias could act twice).

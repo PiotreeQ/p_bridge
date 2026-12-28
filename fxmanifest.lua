@@ -3,7 +3,7 @@ game 'gta5'
 author 'pScripts [tebex.pscripts.store]'
 lua54 'yes'
 description 'pScripts - Official Bridge'
-version '1.4.9'
+version '1.5.0'
 
 client_scripts {
     'client/main.lua',

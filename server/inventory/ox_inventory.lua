@@ -177,5 +177,5 @@ end
 ---@param options: table|nil [ox hook options, e.g. { itemFilter = { body_cam = true } }]
 ---@return id: number|nil [hook id (ox_inventory only)]
 Bridge.Inventory.registerHook = function(event, cb, options)
-    return exports['ox_inventory']:registerHook(event, cb, options)
+    return exports['ox_inventory']:registerHook(event, InvUtils.ownedCallback(cb), options)
 end

@@ -203,7 +203,7 @@ local OX_HOOKS = {
 ---@return id: number|nil [hook id]
 Bridge.Inventory.registerHook = function(event, cb, options)
     if OX_HOOKS[event] then
-        return exports['ox_inventory']:registerHook(event, cb, options)
+        return exports['ox_inventory']:registerHook(event, InvUtils.ownedCallback(cb), options)
     end
-    return exports['one_inventory']:RegisterHook(event, cb, options)
+    return exports['one_inventory']:RegisterHook(event, InvUtils.ownedCallback(cb), options)
 end
