@@ -56,3 +56,9 @@ Bridge.Debug = function(...)
         print('[Debug]', ...)
     end
 end
+
+-- /pdiag (server/diag.lua): the report lands in the admin's clipboard, ready to paste in a ticket
+RegisterNetEvent('p_bridge/client/diag', function(text)
+    lib.setClipboard(text)
+    lib.notify({ title = 'pScripts', description = 'Server info copied, paste it in your ticket', type = 'success' })
+end)

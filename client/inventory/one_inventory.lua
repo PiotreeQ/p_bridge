@@ -37,8 +37,33 @@ Bridge.Inventory.openInventory = function(invType, data)
     exports['one_inventory']:OpenInventory(invType, data)
 end
 
+-- every key of filter must equal the same key in metadata
+local function metaMatches(metadata, filter)
+    if type(metadata) ~= 'table' then return next(filter) == nil end
+    for k, v in pairs(filter) do
+        local m = metadata[k]
+        if type(v) == 'table' then
+            if type(m) ~= 'table' or not lib.table.matches(m, v) then return false end
+        elseif m ~= v then
+            return false
+        end
+    end
+    return true
+end
+
+-- one_inventory has no client GetItemCount export, so the items are counted here
+-- (metadata like ox: a table is a partial match, a plain value is metadata.type)
 Bridge.Inventory.getItemCount = function(itemName, metadata)
-    return exports['one_inventory']:GetItemCount(itemName, metadata or nil)
+    local filter = metadata or nil
+    if filter and type(filter) ~= 'table' then filter = { type = filter } end
+
+    local count = 0
+    for _, item in pairs(exports['one_inventory']:GetInventoryItems() or {}) do
+        if item and item.name == itemName and (not filter or metaMatches(item.metadata, filter)) then
+            count = count + (tonumber(item.count) or 0)
+        end
+    end
+    return count
 end
 
 Bridge.Inventory.getItemData = function(itemName)

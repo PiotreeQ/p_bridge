@@ -3,7 +3,7 @@ game 'gta5'
 author 'pScripts [tebex.pscripts.store]'
 lua54 'yes'
 description 'pScripts - Official Bridge'
-version '1.4.6'
+version '1.4.8'
 
 client_scripts {
     'client/main.lua',
@@ -29,6 +29,7 @@ server_scripts {
     'server/main.lua',
     'server/debug.lua',
     'server/logs.lua',
+    'server/diag.lua', -- /pdiag
     'server/framework/*.lua',
     'server/vehicles/*.lua',
     'server/inventory_utils.lua', -- shared helpers for the inventory adapters
