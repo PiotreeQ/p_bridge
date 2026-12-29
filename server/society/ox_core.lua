@@ -1,3 +1,32 @@
+-- OSP Banking (osp-banking, beta). Has to stay above the ox_core checks: they stop this file.
+-- The society slug in osp-banking has to be the same as the job name.
+if (Config.Society == 'auto' and checkResource('osp-banking')) or Config.Society == 'osp-banking' then
+    while not Bridge do
+        Citizen.Wait(0)
+    end
+
+    if Config.Debug then
+        lib.print.info('[Society] Loaded: osp-banking')
+    end
+
+    Bridge.Society = {}
+
+    Bridge.Society.addMoney = function(playerId, jobName, amount)
+        local result = exports['osp-banking']:AddSocietyFunds(jobName, amount, 'Society deposit')
+        return result == true
+    end
+
+    Bridge.Society.removeMoney = function(playerId, jobName, amount)
+        local result = exports['osp-banking']:RemoveSocietyFunds(jobName, amount, 'Society withdrawal')
+        return result == true
+    end
+
+    Bridge.Society.getMoney = function(playerId, jobName)
+        local balance = exports['osp-banking']:GetSocietyBalance(jobName)
+        return tonumber(balance) or 0
+    end
+end
+
 if (Config.Society == 'auto' and not checkResource('ox_core')) or (Config.Society ~= 'auto' and Config.Society ~= 'ox_core') then
     return
 end

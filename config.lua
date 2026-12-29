@@ -194,6 +194,7 @@ Config.Society = 'auto'
     m-BossMenu - mScripts Boss Menu
     bcs_companymanager - Bagus Code Studio Company Manager
     lation_banking - Lation Banking
+    osp-banking - OSP Banking (beta)
     ox_core - ox_core group accounts (used under 'auto' only when no banking script above is installed)
     none - no society system
 

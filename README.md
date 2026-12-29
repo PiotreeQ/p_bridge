@@ -8,5 +8,10 @@ pScripts Bridge is a Core library required for [pScripts](https://pscripts-store
 Setup guide: https://pscripts-store.com/docs/information/p-bridge
 ## Scripts using p_bridge
 Police, EMS, DOJ and mechanic jobs with MDTs, banking, inventory and more for ESX, QBCore and Qbox: https://pscripts-store.com/scripts
+## Changelog
+### 1.5.1
+- Added OSP Banking (`osp-banking`, beta) support for society accounts.
+### 1.5.0
+- Fixed inventory hooks of a stopped or restarted script still being called (`Hook 'swapItems' callback p_bridge:swapItems:2 of p_bridge errored`) on ox_inventory, one_inventory and hex_4_inventory.
 ## Support
 For issues or feature requests, open a ticket on the [Discord](https://discord.gg/piotreqscripts).
