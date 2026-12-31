@@ -9,6 +9,8 @@ Setup guide: https://pscripts-store.com/docs/information/p-bridge
 ## Scripts using p_bridge
 Police, EMS, DOJ and mechanic jobs with MDTs, banking, inventory and more for ESX, QBCore and Qbox: https://pscripts-store.com/scripts
 ## Changelog
+### 1.5.2
+- Fixed every item being reported as missing on one_inventory (`43 of 43 missing in the inventory`). If item definitions still can't be read, the console now shows the reason once.
 ### 1.5.1
 - Added OSP Banking (`osp-banking`, beta) support for society accounts.
 ### 1.5.0

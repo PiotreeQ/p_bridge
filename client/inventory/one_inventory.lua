@@ -66,8 +66,23 @@ Bridge.Inventory.getItemCount = function(itemName, metadata)
     return count
 end
 
+local itemWarned = false
+
+-- one_inventory's own export first, then the ox_inventory one it provides
+local function findItem(itemName)
+    local ok, item = pcall(function() return exports['one_inventory']:GetItemDefinition(itemName) end)
+    if ok and type(item) == 'table' then return item end
+    local okOx, oxItem = pcall(function() return exports['ox_inventory']:Items(itemName) end)
+    if okOx and type(oxItem) == 'table' then return oxItem end
+    if not ok and not okOx and not itemWarned then
+        itemWarned = true
+        lib.print.warn(('[Inventory] one_inventory: could not read item definitions (%s) - one_inventory GetItemDefinition: %s | ox_inventory Items: %s'):format(
+            tostring(itemName), tostring(item), tostring(oxItem)))
+    end
+end
+
 Bridge.Inventory.getItemData = function(itemName)
-    local info = exports['one_inventory']:GetItemDefinition(itemName)
+    local info = findItem(itemName)
     if not info then
         return
     end

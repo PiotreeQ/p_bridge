@@ -14,6 +14,25 @@ Bridge.Inventory = {}
 
 local INV_PREFIXES = { player = true, stash = true, trunk = true, glovebox = true, container = true, drop = true, dumpster = true }
 
+local ITEMS_WAIT = 15000 -- ms, longest wait for the item list after a start (once, shared by all lookups)
+local itemsSettled, itemsDeadline = false, nil
+
+-- one_inventory's own export first, then the ox_inventory one it provides
+--@return item: table|nil, reason: string|nil [what both exports answered]
+local function findItem(itemName)
+    local ok, item = pcall(function() return exports['one_inventory']:GetItemDefinition(itemName) end)
+    if ok and type(item) == 'table' then return item end
+    local okOx, oxItem = pcall(function() return exports['ox_inventory']:Items(itemName) end)
+    if okOx and type(oxItem) == 'table' then return oxItem end
+    return nil, ('one_inventory GetItemDefinition: %s | ox_inventory Items: %s'):format(
+        ok and 'returned ' .. type(item) or tostring(item), okOx and 'returned ' .. type(oxItem) or tostring(oxItem))
+end
+
+local function itemsLoaded()
+    local ok, items = pcall(function() return exports['ox_inventory']:Items() end)
+    return ok and type(items) == 'table' and next(items) ~= nil
+end
+
 -- server-side id of a shared stash opened as { id = stashId }
 local function stashInv(stashId)
     return ('stash:%s'):format(stashId)
@@ -113,7 +132,25 @@ end
 
 ---@param itemName: string [item name]
 Bridge.Inventory.getItemData = function(itemName)
-    return exports['one_inventory']:GetItemDefinition(itemName)
+    local item, reason = findItem(itemName)
+    -- right after a start the item list may not be loaded yet: until the first item is found,
+    -- a miss waits for the list instead of reporting the item as missing
+    while not item and not itemsSettled do
+        if itemsLoaded() then
+            itemsSettled = true
+        else
+            itemsDeadline = itemsDeadline or GetGameTimer() + ITEMS_WAIT
+            if GetGameTimer() >= itemsDeadline then
+                itemsSettled = true
+                lib.print.warn(('[Inventory] one_inventory: could not read item definitions (%s) - %s'):format(tostring(itemName), reason))
+                return nil
+            end
+            Citizen.Wait(500)
+        end
+        item, reason = findItem(itemName)
+    end
+    if item then itemsSettled = true end
+    return item
 end
 
 ---@param stashId: string [unique stash id]
